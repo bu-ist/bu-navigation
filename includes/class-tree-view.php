@@ -529,13 +529,22 @@ function bu_navigation_ajax_get_navtree() {
 
 		// The tree is only used on editing screens: require the edit capability for every requested post type.
 		$requested_types = is_array( $post_types ) ? $post_types : explode( ',', $post_types );
+		$read_private    = true;
 		foreach ( $requested_types as $requested_type ) {
 			$pto = get_post_type_object( trim( $requested_type ) );
 			if ( ! $pto || ! current_user_can( $pto->cap->edit_posts ) ) {
 				wp_send_json_error( null, 403 );
 			}
+			$read_private = $read_private && current_user_can( $pto->cap->read_private_posts );
 		}
-		$post_statuses = isset($_POST['post_statuses']) ? $_POST['post_statuses'] : 'publish';
+
+		// The statuses follow the caller's capabilities, and post_statuses in the request is
+		// ignored. edit_posts is held by roles that cannot read other authors' unpublished
+		// work, so a request for 'draft' or 'private' would list it to them. One list covers
+		// every requested type, so private posts are included only when the caller can read
+		// them in all of them. admin/post.php and admin/manager.php both ask for
+		// publish + private, and no caller in the plugin asks for 'draft'.
+		$post_statuses = $read_private ? array( 'publish', 'private' ) : array( 'publish' );
 		$instance = isset($_POST['instance']) ? $_POST['instance'] : 'default';
 		$prefix = isset($_POST['prefix']) ? $_POST['prefix'] : 'p';
 		$include_links = isset($_POST['include_links']) ? (bool) $_POST['include_links'] : true;

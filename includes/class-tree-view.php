@@ -531,7 +531,9 @@ function bu_navigation_ajax_get_navtree() {
 		$requested_types = is_array( $post_types ) ? $post_types : explode( ',', $post_types );
 		$read_private    = true;
 		foreach ( $requested_types as $requested_type ) {
-			$pto = get_post_type_object( trim( $requested_type ) );
+			// post_types arrives from $_POST and can hold nested arrays, which trim() rejects
+			// with a TypeError under PHP 8. Anything that is not a string is not a post type.
+			$pto = is_string( $requested_type ) ? get_post_type_object( trim( $requested_type ) ) : null;
 			if ( ! $pto || ! current_user_can( $pto->cap->edit_posts ) ) {
 				wp_send_json_error( null, 403 );
 			}

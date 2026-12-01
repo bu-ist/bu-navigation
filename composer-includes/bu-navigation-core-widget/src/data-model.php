@@ -11,6 +11,38 @@ namespace BU\Plugins\Navigation;
 define( 'GROUP_CONCAT_MAX_LEN', 20480 );
 
 /**
+ * Normalizes a value into a list of strings for an SQL `IN` clause.
+ *
+ * An empty list becomes a single empty string, which no post type or status equals,
+ * so a caller that asks for nothing matches nothing. `IN ()` is a syntax error.
+ *
+ * @param mixed $values Array, comma-separated string, or single value.
+ * @return array List of strings, re-indexed from zero.
+ */
+function in_list_values( $values ) {
+	if ( is_string( $values ) ) {
+		$values = explode( ',', $values );
+	}
+
+	$values = array_values( array_map( 'trim', array_map( 'strval', (array) $values ) ) );
+
+	return empty( $values ) ? array( '' ) : $values;
+}
+
+/**
+ * Builds one `%s` placeholder per value for an SQL `IN` clause.
+ *
+ * The result holds no caller data, so interpolating it into the query and passing the
+ * values to $wpdb->prepare() keeps the caller's values out of the SQL.
+ *
+ * @param array $values List from in_list_values().
+ * @return string Comma-separated `%s` placeholders.
+ */
+function in_list_placeholders( $values ) {
+	return implode( ', ', array_fill( 0, count( $values ), '%s' ) );
+}
+
+/**
  * Returns a complex array that describes the entire navigation tree for the specified post types.
  *
  * The return array contains 2 arrays named 'sections' and 'pages'.
@@ -73,9 +105,6 @@ function load_sections( $post_types = array( 'page' ), $include_links = true ) {
 		}
 	}
 
-	// Render the post_types array to a string that can be injected in the the SQL IN clause.
-	$in_post_types = implode( "','", $post_types );
-
 	// Try the cache first
 	// Cache is timestamped for maximum freshness (see `get_pages`)
 	// The `last_changed` key is updated by core in `clean_post_cache`.
@@ -96,16 +125,25 @@ function load_sections( $post_types = array( 'page' ), $include_links = true ) {
 		return $all_sections;
 	}
 
-	$wpdb->query( 'SET SESSION group_concat_max_len = ' . GROUP_CONCAT_MAX_LEN ); // db call ok; no-cache ok.
-	$query = sprintf(
-		"SELECT DISTINCT(post_parent) AS section, GROUP_CONCAT(ID) AS children
-		  FROM %s
-		 WHERE post_type IN ('$in_post_types')
-		 GROUP BY post_parent
-		 ORDER BY post_parent ASC",
-		$wpdb->posts
-	);
-	$rows  = $wpdb->get_results( $query ); // db call ok; no-cache ok.
+	$wpdb->query( 'SET SESSION group_concat_max_len = ' . absint( GROUP_CONCAT_MAX_LEN ) ); // db call ok; no-cache ok.
+
+	// $post_types can come straight from a request, so the IN list is prepared.
+	// $placeholders holds only generated %s.
+	$in_post_types = in_list_values( $post_types );
+	$placeholders  = in_list_placeholders( $in_post_types );
+
+	// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+	$rows = $wpdb->get_results(
+		$wpdb->prepare(
+			"SELECT DISTINCT(post_parent) AS section, GROUP_CONCAT(ID) AS children
+			  FROM $wpdb->posts
+			 WHERE post_type IN ($placeholders)
+			 GROUP BY post_parent
+			 ORDER BY post_parent ASC",
+			$in_post_types
+		)
+	); // db call ok; no-cache ok.
+	// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
 
 	$all_sections = transform_rows( $rows );
 
@@ -173,10 +211,15 @@ function get_nav_posts( $args = '' ) {
 	$orderby = 'ORDER BY post_parent ASC, menu_order ASC';
 
 	// Execute query, fetch results as objects in an array keyed on posts.ID.
+	// $where holds no caller values as SQL text: get_nav_posts_where_clause() puts them
+	// all through $wpdb->prepare() or absint(). $fields comes from the filter above and
+	// $orderby is a literal.
+	// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 	$posts = $wpdb->get_results(
 		"SELECT $fields FROM $wpdb->posts WHERE 1=1 $where $orderby",
 		OBJECT_K
 	); // db call ok; no-cache ok.
+	// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
 	if ( ! is_array( $posts ) || ( count( $posts ) === 0 ) ) {
 		return false;
@@ -217,24 +260,30 @@ function get_nav_posts( $args = '' ) {
  * @return string A SQL 'where' clause limiting the query results according to the filtering parameters.
  */
 function get_nav_posts_where_clause( $post_types, $include_links, $post_status, $sections, $post__in ) {
+	global $wpdb;
+
 	$where = '';
+
+	// $post_types and $post_status can come straight from a request, so both lists are
+	// prepared. $placeholders holds only generated %s.
+	// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
 
 	// If the requests post types is 'any', then don't restrict the post type with a where clause.
 	if ( 'any' !== $post_types ) {
 		// Otherwise append post types where clause to the SQL query.
-		$post_types_list = post_types_to_select( $post_types, $include_links );
-		$post_types_list = implode( "','", $post_types_list );
-		$where          .= " AND post_type IN ('$post_types_list')";
+		$post_types_list = in_list_values( post_types_to_select( $post_types, $include_links ) );
+		$placeholders    = in_list_placeholders( $post_types_list );
+		$where          .= $wpdb->prepare( " AND post_type IN ($placeholders)", $post_types_list );
 	}
 
 	// Append post statuses.
 	if ( 'any' !== $post_status ) {
-		// Explode strings to arrays, and coerce anything else to an array.  Probably overkill, but matches previous behavior.
-		$post_status = ( is_string( $post_status ) ) ? explode( ',', $post_status ) : (array) $post_status;
-
-		$post_status = implode( "','", array_map( 'trim', $post_status ) );
-		$where      .= " AND post_status IN ('$post_status')";
+		$post_status  = in_list_values( $post_status );
+		$placeholders = in_list_placeholders( $post_status );
+		$where       .= $wpdb->prepare( " AND post_status IN ($placeholders)", $post_status );
 	}
+
+	// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
 
 	// Limit result set to posts in specific sections.
 	if ( is_array( $sections ) && ( count( $sections ) > 0 ) ) {

@@ -86,7 +86,7 @@ function bu_navigation_breadcrumbs( $args = '' ) {
 	if ( is_array( $pages ) && ( count( $pages ) > 0 ) ) {
 		foreach ( $ancestors as $page_id ) {
 			if ( ! $page_id && $r['home'] ) {
-				$anchor_open = sprintf( '<a href="%s" class="%s">', get_bloginfo('url'), $r['anchor_class'] );
+				$anchor_open = sprintf( '<a href="%s" class="%s">', esc_url( get_bloginfo( 'url' ) ), $r['anchor_class'] );
 				$anchor_close = '</a>';
 
 				if ( $r['show_links'] ) {

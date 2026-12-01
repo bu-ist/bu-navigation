@@ -133,17 +133,17 @@ function load_sections( $post_types = array( 'page' ), $include_links = true ) {
 	$placeholders  = in_list_placeholders( $in_post_types );
 
 	// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
-	$query = $wpdb->prepare(
-		"SELECT DISTINCT(post_parent) AS section, GROUP_CONCAT(ID) AS children
-		  FROM $wpdb->posts
-		 WHERE post_type IN ($placeholders)
-		 GROUP BY post_parent
-		 ORDER BY post_parent ASC",
-		$in_post_types
-	);
+	$rows = $wpdb->get_results(
+		$wpdb->prepare(
+			"SELECT DISTINCT(post_parent) AS section, GROUP_CONCAT(ID) AS children
+			  FROM $wpdb->posts
+			 WHERE post_type IN ($placeholders)
+			 GROUP BY post_parent
+			 ORDER BY post_parent ASC",
+			$in_post_types
+		)
+	); // db call ok; no-cache ok.
 	// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
-
-	$rows = $wpdb->get_results( $query ); // db call ok; no-cache ok.
 
 	$all_sections = transform_rows( $rows );
 

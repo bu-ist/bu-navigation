@@ -2,7 +2,7 @@
 
 **Contributors:** ntk, mgburns, gcorne, jtwiest, awbauer, inderpreet99
 **Tags:** navigation, hierarchical, post type, boston university, bu
-**Requires at least:** 3.1
+**Requires at least:** 5.0
 **Tested up to:** 5.7
 **Stable tag:** 1.3.8
 **License:** GPLv2 or later

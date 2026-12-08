@@ -526,7 +526,27 @@ function bu_navigation_ajax_get_navtree() {
 
 		$child_of = isset($_POST['child_of']) ? $_POST['child_of'] : 0;
 		$post_types = isset($_POST['post_types']) ? $_POST['post_types'] : 'page';
-		$post_statuses = isset($_POST['post_statuses']) ? $_POST['post_statuses'] : 'publish';
+
+		// The tree is only used on editing screens: require the edit capability for every requested post type.
+		$requested_types = is_array( $post_types ) ? $post_types : explode( ',', $post_types );
+		$read_private    = true;
+		foreach ( $requested_types as $requested_type ) {
+			// post_types arrives from $_POST and can hold nested arrays, which trim() rejects
+			// with a TypeError under PHP 8. Anything that is not a string is not a post type.
+			$pto = is_string( $requested_type ) ? get_post_type_object( trim( $requested_type ) ) : null;
+			if ( ! $pto || ! current_user_can( $pto->cap->edit_posts ) ) {
+				wp_send_json_error( null, 403 );
+			}
+			$read_private = $read_private && current_user_can( $pto->cap->read_private_posts );
+		}
+
+		// The statuses follow the caller's capabilities, and post_statuses in the request is
+		// ignored. edit_posts is held by roles that cannot read other authors' unpublished
+		// work, so a request for 'draft' or 'private' would list it to them. One list covers
+		// every requested type, so private posts are included only when the caller can read
+		// them in all of them. admin/post.php and admin/manager.php both ask for
+		// publish + private, and no caller in the plugin asks for 'draft'.
+		$post_statuses = $read_private ? array( 'publish', 'private' ) : array( 'publish' );
 		$instance = isset($_POST['instance']) ? $_POST['instance'] : 'default';
 		$prefix = isset($_POST['prefix']) ? $_POST['prefix'] : 'p';
 		$include_links = isset($_POST['include_links']) ? (bool) $_POST['include_links'] : true;
@@ -565,8 +585,13 @@ add_action( 'wp_ajax_bu-get-navtree', 'bu_navigation_ajax_get_navtree' );
 function bu_navigation_ajax_get_post() {
 	if( defined('DOING_AJAX') && DOING_AJAX ) {
 
-		$post_id = isset($_GET['post_id']) ? $_GET['post_id'] : 0;
+		$post_id = isset($_GET['post_id']) ? (int) $_GET['post_id'] : 0;
 		$post = get_post($post_id);
+
+		// The whole post object is returned, so only answer for posts the user may edit.
+		if ( ! $post || ! current_user_can( 'edit_post', $post_id ) ) {
+			wp_send_json_error( null, 403 );
+		}
 
 		// Add extra fields to response for links
 		if( BU_NAVIGATION_LINK_POST_TYPE == $post->post_type ){

@@ -41,6 +41,14 @@ class Test_BU_Navigation_Admin_Manager extends BU_Navigation_UnitTestCase {
 
 	}
 
+	public function tearDown() {
+
+		// WP_UnitTestCase_Base resets $_GET and $_POST between tests, but not $_REQUEST.
+		unset( $_REQUEST['bu_navman_nonce'] );
+
+		parent::tearDown();
+	}
+
 	public function test_can_publish_top_level() {
 
 		wp_set_current_user( $this->users['admin'] );
@@ -327,11 +335,16 @@ class Test_BU_Navigation_Admin_Manager extends BU_Navigation_UnitTestCase {
 		// Construct moves $_POST array from JSON file
 		$updates = $this->load_manager_post( dirname( __FILE__ ) . '/fixtures/manager_post.json' );
 
-		$_POST['bu_navman_save']   = 'Publish Changes';
-		$_POST['navman-moves']     = json_encode( $updates['navman-moves'] );
-		$_POST['navman-inserts']   = json_encode( $updates['navman-inserts'] );
-		$_POST['navman-updates']   = json_encode( $updates['navman-updates'] );
-		$_POST['navman-deletions'] = json_encode( $updates['navman-deletions'] );
+		// check_admin_referer() reads the nonce from $_REQUEST, which the test case leaves alone.
+		$nonce = wp_create_nonce( 'bu_navman_save' );
+
+		$_POST['bu_navman_save']     = 'Publish Changes';
+		$_POST['bu_navman_nonce']    = $nonce;
+		$_POST['navman-moves']       = json_encode( $updates['navman-moves'] );
+		$_POST['navman-inserts']     = json_encode( $updates['navman-inserts'] );
+		$_POST['navman-updates']     = json_encode( $updates['navman-updates'] );
+		$_POST['navman-deletions']   = json_encode( $updates['navman-deletions'] );
+		$_REQUEST['bu_navman_nonce'] = $nonce;
 
 		// Run the save
 		$this->navman->save();
@@ -388,6 +401,41 @@ class Test_BU_Navigation_Admin_Manager extends BU_Navigation_UnitTestCase {
 		$this->assertEquals( 1, get_post( $this->posts['edit'] )->menu_order );
 		$this->assertEquals( 2, get_post( $this->posts['grandchild_two'] )->menu_order );
 
+	}
+
+	/**
+	 * A submission without a valid nonce is refused before anything is written
+	 *
+	 * @group bu-navigation-navman-save
+	 */
+	public function test_save_without_nonce() {
+
+		wp_set_current_user( $this->users['admin'] );
+
+		$updates = $this->load_manager_post( dirname( __FILE__ ) . '/fixtures/manager_post.json' );
+
+		$_POST['bu_navman_save']   = 'Publish Changes';
+		$_POST['navman-moves']     = json_encode( $updates['navman-moves'] );
+		$_POST['navman-inserts']   = json_encode( $updates['navman-inserts'] );
+		$_POST['navman-updates']   = json_encode( $updates['navman-updates'] );
+		$_POST['navman-deletions'] = json_encode( $updates['navman-deletions'] );
+
+		unset( $_REQUEST['bu_navman_nonce'] );
+
+		$status_before = get_post( $this->posts['hidden'] )->post_status;
+
+		$died = false;
+
+		try {
+			$this->navman->save();
+		} catch ( WPDieException $e ) {
+			$died = true;
+		}
+
+		$this->assertTrue( $died, 'save() processed a submission carrying no nonce' );
+
+		// The fixture deletes this post, and process_deletions() is the first thing save() runs.
+		$this->assertEquals( $status_before, get_post( $this->posts['hidden'] )->post_status );
 	}
 
 	/**

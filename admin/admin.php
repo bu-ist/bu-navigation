@@ -219,8 +219,19 @@ class BU_Navigation_Admin {
 		global $wpdb;
 
 		$response = array();
-		$post_id = (int) $_POST['post_id'];
+
+		// Read-only: this returns the confirmation text shown before a delete and changes
+		// nothing, so the capability check below is the control rather than a nonce.
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- read-only; see above.
+		$post_id = isset( $_POST['post_id'] ) ? (int) $_POST['post_id'] : 0;
 		$post = get_post( $post_id );
+
+		// The warning names the post and counts its children, so answer only for posts the
+		// caller may delete. deletion.js defaults its response to { ignore: true }, so a
+		// refusal skips the confirmation and core still gates the delete.
+		if ( ! $post || ! current_user_can( 'delete_post', $post->ID ) ) {
+			wp_send_json_error( null, 403 );
+		}
 
 		// case: not a supported post_type
 		if ( ! in_array( $post->post_type, $this->plugin->supported_post_types() ) ) {

@@ -3,7 +3,7 @@ Contributors: ntk, mgburns, gcorne, jtwiest, awbauer, inderpreet99
 Tags: navigation, hierarchical, post type, boston university, bu
 Requires at least: 5.0
 Tested up to: 5.7
-Stable tag: 1.3.9
+Stable tag: 1.3.10
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -78,6 +78,10 @@ Please see this page for the details:
 5. The same drag and drop view is available to move pages while editing them
 
 == Changelog ==
+
+= 1.3.10 =
+
+* Loads `regenerator-runtime` with the navigation block's editor script. WordPress 7.1 no longer loads it through `wp-polyfill`, and without it the block fails in the editor with "regeneratorRuntime is not defined".
 
 = 1.3.9 =
 

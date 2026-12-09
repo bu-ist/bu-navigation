@@ -122,6 +122,9 @@ function navigation_block_init() {
 	// Load dependencies.
 	$asset_file = include plugin_dir_path( __FILE__ ) . '/../build/block.asset.php';
 
+	// build/block.js calls the regeneratorRuntime global. wp-polyfill loads it on WordPress 5.8 but not on 7.1.
+	$asset_file['dependencies'][] = 'regenerator-runtime';
+
 	wp_register_script(
 		'bu-navigation-block',
 		plugins_url( '/../build/block.js', __FILE__ ),
